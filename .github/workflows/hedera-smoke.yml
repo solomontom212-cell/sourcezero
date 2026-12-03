@@ -1,0 +1,32 @@
+name: SourceZero Hedera smoke test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sourcezero-testnet-settlement
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.0
+      - run: npm test
+      - run: forge test -vv
+      - run: forge build
+      - name: Install pinned direct SDK dependencies
+        run: npm install --no-save --ignore-scripts --no-package-lock --no-audit --no-fund @hashgraph/sdk@2.81.0 viem@2.58.4
+      - name: Execute testnet smoke and HCS audit
+        env:
+          HEDERA_TESTNET_PRIVATE_KEY: ${{ secrets.HEDERA_TESTNET_PRIVATE_KEY }}
+        run: node --experimental-strip-types scripts/hedera-smoke.ts
