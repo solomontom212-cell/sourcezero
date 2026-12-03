@@ -8,7 +8,8 @@ test('model output accepts only unique known offer IDs',()=>{
 });
 test('inference validates live API shaped output and fails closed on errors',async()=>{
  const offers=[{id:'a',description:'relevant',priceTinybars:'10'}];
- const fake=(async()=>new Response(JSON.stringify({model:'test-model',choices:[{finish_reason:'stop',message:{content:'{"offerIds":["a"]}'}}],usage:{prompt_tokens:1,completion_tokens:2}}),{status:200})) as typeof fetch;
+ const fake=(async()=>new Response(JSON.stringify({model:'test-model',choices:[{finish_reason:'stop',message:{content:'{"offerIds":["a"]}'}}],usage:{prompt_tokens:1,completion_tokens:2}}),{status:200,headers:{'Content-Type':'application/json'}})) as typeof fetch;
  assert.deepEqual((await rankOffers('test',offers,10n,'dummy',fake)).offerIds,['a']);
  await assert.rejects(rankOffers('test',offers,10n,'dummy',(async()=>new Response('',{status:429})) as typeof fetch),/429/);
+ await assert.rejects(rankOffers('test',offers,10n,'dummy',(async()=>new Response('OK',{status:200})) as typeof fetch),/non-JSON/);
 });
