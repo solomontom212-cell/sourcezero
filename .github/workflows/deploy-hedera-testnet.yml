@@ -1,0 +1,45 @@
+name: Deploy to Hedera Testnet
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sourcezero-hedera-testnet-deployment
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.0
+      - name: Verify contract tests
+        run: forge test -vv
+      - name: Deploy testnet contract
+        env:
+          HEDERA_TESTNET_PRIVATE_KEY: ${{ secrets.HEDERA_TESTNET_PRIVATE_KEY }}
+          RPC_URL: https://testnet.hashio.io/api
+          ACCOUNT_ID: '0.0.11699006'
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="${HEDERA_TESTNET_PRIVATE_KEY#0x}"
+          if [[ ! "$key" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "Missing or invalid testnet HEX private key."
+            exit 1
+          fi
+          echo "::add-mask::$key"
+          echo "::add-mask::0x$key"
+          [[ "$(cast chain-id --rpc-url "$RPC_URL")" == "296" ]]
+          expected=$(curl -fsS --max-time 30 "https://testnet.mirrornode.hedera.com/api/v1/accounts/$ACCOUNT_ID" | jq -er '.evm_address | ascii_downcase')
+          signer=$(cast wallet address --private-key "0x$key" | tr '[:upper:]' '[:lower:]')
+          if [[ "$signer" != "$expected" ]]; then
+            echo "Testnet key does not match expected account."
+            exit 1
+          fi
+          forge create contracts/SourceZeroSettlement.sol:SourceZeroSettlement --rpc-url "$RPC_URL" --private-key "0x$key" --broadcast --legacy
