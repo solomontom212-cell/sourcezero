@@ -48,8 +48,12 @@ export class PurchaseGate {
   private nonces = new Set<string>();
   private remaining: bigint;
   private providers: ReadonlyMap<string, KeyObject>;
-  constructor(private buyerId: string, private taskId: string, budget: bigint,
+  private readonly buyerId: string;
+  private readonly taskId: string;
+  constructor(buyerId: string, taskId: string, budget: bigint,
     providers: ReadonlyMap<string, KeyObject>) {
+    this.buyerId = buyerId;
+    this.taskId = taskId;
     if (budget < 0n) throw new Error('Invalid budget');
     this.remaining = budget;
     this.providers = new Map(providers);
