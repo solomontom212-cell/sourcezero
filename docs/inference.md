@@ -1,0 +1,3 @@
+# Model inference checkpoint
+
+The manual AI workflow uses GitHub Models (models: read) for one live request about synthetic public offer metadata, with no wallet keys or signing permissions. Model output is advisory, validated against known IDs, and passed through the existing deterministic provenance and budget gate. No fallback to simulated inference on failure. No transaction or revenue is produced. The fixture providers are not the actual ENS providers. The real provider integration and execution layer are subsequent steps. Use free quota only; do not enable paid usage for this test. Unit tests use mocked HTTP responses. Model recommendations do not prove relevance, truth, or source ownership. AI assistance: ChatGPT drafted the integration and tests.
