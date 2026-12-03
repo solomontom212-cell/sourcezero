@@ -1,0 +1,37 @@
+{
+  "network": "hedera-testnet",
+  "chainId": 296,
+  "kind": "internal-testnet-smoke",
+  "workflow": "https://github.com/solomontom212-cell/sourcezero/actions/runs/47181649086",
+  "testedCommit": "db14c893cd8162e690bf4c04f9f3242d1bca69f5",
+  "tests": {
+    "coreAndAdapterPassed": 10,
+    "solidityPassed": 8,
+    "failed": 0
+  },
+  "contract": "0x81FfC3Fd117641cE8320D85b516198DF06E98B25",
+  "agent": "0x45522D397cDa2795e0059676B0035b4012C7A407",
+  "taskId": "0x37e5dae8864f657b7643f154c15645246beeff27a7f5fb8904de0b89b75a5e3f",
+  "topicId": "0.0.11717668",
+  "providerAccount": "0.0.11717669",
+  "transactions": {
+    "open": "0xeb1b587b4d24a615c979b24216578a362c3d6a47b6346989cca15b1b5a01b156",
+    "settle": "0x3b3eaac6aae0eb98c4de350044cdd95a28cca786c4a021148a0e2bf91f64d278",
+    "close": "0x1962ecb7382b660a9a3812d5d316062d3e4c12ab6ae517ac71e8b6d8af5798c4"
+  },
+  "hcsTransactions": [
+    "0.0.11699006@1796324932.581873154",
+    "0.0.11699006@1796324938.472708622",
+    "0.0.11699006@1796324939.971812098",
+    "0.0.11699006@1796324943.467634186"
+  ],
+  "amountsTinybars": {
+    "budget": "1000000",
+    "payment": "100000",
+    "refund": "900000",
+    "avoidedQuote": "100000",
+    "externalRevenue": "0"
+  },
+  "duplicate": "verified simulation revert; no broadcast",
+  "limitations": "Evidence from successful CI logs; independent mirror verification not performed here. Internal fixture, not external revenue or autonomous AI; network fees not included; HCS messages are audit claims, not independent attestations."
+}
