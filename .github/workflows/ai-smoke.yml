@@ -1,0 +1,23 @@
+name: SourceZero live AI inference
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  models: read
+jobs:
+  inference:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - name: Live model recommendation and deterministic purchase gate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node --experimental-strip-types scripts/ai-smoke.ts
