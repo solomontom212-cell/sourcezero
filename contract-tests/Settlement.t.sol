@@ -33,6 +33,12 @@ contract SettlementTest {
         vm.prank(agent);
         gate.settle(q,v,r,s);
     }
+    function reject(SourceZeroSettlement.Quote memory q, uint256 key, bytes4 reason) internal {
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, gate.quoteDigest(agent,q));
+        vm.prank(agent);
+        vm.expectRevert(reason);
+        gate.settle(q,v,r,s);
+    }
     function testPaysAndRefunds() public {
         SourceZeroSettlement.Quote memory q = quote(KEY);
         uint256 before = q.provider.balance;
@@ -48,39 +54,33 @@ contract SettlementTest {
     function testRejectsDuplicateAcrossProviders() public {
         pay(quote(KEY),KEY);
         SourceZeroSettlement.Quote memory q = quote(OTHER);
-        vm.expectRevert(SourceZeroSettlement.Duplicate.selector);
-        pay(q,OTHER);
+        reject(q,OTHER,SourceZeroSettlement.Duplicate.selector);
     }
     function testRejectsReplayWithDifferentSource() public {
         SourceZeroSettlement.Quote memory q = quote(KEY);
         pay(q,KEY);
         q.sourceId = keccak256("other");
-        vm.expectRevert(SourceZeroSettlement.Replay.selector);
-        pay(q,KEY);
+        reject(q,KEY,SourceZeroSettlement.Replay.selector);
     }
     function testRejectsOverBudget() public {
         SourceZeroSettlement.Quote memory q = quote(KEY);
         q.amount = 21;
-        vm.expectRevert(SourceZeroSettlement.Budget.selector);
-        pay(q,KEY);
+        reject(q,KEY,SourceZeroSettlement.Budget.selector);
     }
     function testRejectsWrongSigner() public {
         SourceZeroSettlement.Quote memory q = quote(KEY);
-        vm.expectRevert(SourceZeroSettlement.BadSignature.selector);
-        pay(q,OTHER);
+        reject(q,OTHER,SourceZeroSettlement.BadSignature.selector);
     }
     function testRejectsExpiredQuote() public {
         SourceZeroSettlement.Quote memory q = quote(KEY);
         vm.warp(q.expiresAt);
-        vm.expectRevert(SourceZeroSettlement.Invalid.selector);
-        pay(q,KEY);
+        reject(q,KEY,SourceZeroSettlement.Invalid.selector);
     }
     function testRejectsClosedTask() public {
         vm.prank(agent);
         gate.closeTask(TASK);
         SourceZeroSettlement.Quote memory q = quote(KEY);
-        vm.expectRevert(SourceZeroSettlement.Inactive.selector);
-        pay(q,KEY);
+        reject(q,KEY,SourceZeroSettlement.Inactive.selector);
     }
     function testRejectsOtherAgentUsingSignedQuote() public {
         SourceZeroSettlement.Quote memory q = quote(KEY);
