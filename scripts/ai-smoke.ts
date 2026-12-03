@@ -16,7 +16,7 @@ const rows=[
  {id:'d',provider:'fixture-data',description:'Synthetic offer: explanation of Hedera transaction finality, source Y',priceTinybars:'30000',source:'finality'}
 ];
 const budget=100000n;
-const result=await rankOffers('Find relevant information about Hedera consensus and transaction finality.',rows.map(({id,description,priceTinybars})=>({id,description,priceTinybars})),budget,process.env.GITHUB_TOKEN??'');
+const result=await rankOffers('Find relevant information about Hedera consensus and transaction finality.',rows.map(({id,description,priceTinybars})=>({id,description,priceTinybars})),budget,process.env.GROQ_API_KEY??'');
 const offers=rows.map(r=>({id:r.id,signed:signReceipt({...scope,providerId:r.provider,sourceUrl:'https://example.org/'+r.source,contentHash:sha256(r.source),price:r.priceTinybars,nonce:r.id,expiresAt:Date.now()+300000},r.provider==='fixture-research'?a.privateKey:b.privateKey)}));
 const plan=planPurchases(offers,result.offerIds,providers,scope,budget);
 console.log(JSON.stringify({kind:'internal synthetic offer inference; no payment',inference:result,decisions:plan.decisions.map(({id,status,reason})=>({id,status,reason})),budgetTinybars:budget.toString(),plannedSpendTinybars:plan.plannedSpend.toString(),remainingTinybars:plan.remaining.toString()},null,2));
