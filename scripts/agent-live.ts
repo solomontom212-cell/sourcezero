@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createPrivateKey,createPublicKey,randomUUID} from 'node:crypto';
+import {createPublicClient,createWalletClient,http,defineChain,getAddress,verifyMessage,parseAbi,encodeAbiParameters,keccak256,toHex,hashMessage,parseSignature,decodeEventLog} from 'viem';
+import {sepolia} from 'viem/chains';
+import {privateKeyToAccount} from 'viem/accounts';
+import {Client,PrivateKey,Hbar,TopicMessageSubmitTransaction} from '@hashgraph/sdk';
+import {resolveIdentity} from '../src/identity/resolve.ts';
+import {resolveProvider, type VerifiedProvider} from '../src/identity/provider.ts';
+import {rankOffers} from '../src/agent/inference.ts';
+import {planPurchases} from '../src/agent/plan.ts';
+import {sha256,signReceipt} from '../src/provenance/core.ts';
+import {prepareQuote,taskHash,tinybarsToWeibars} from '../src/settlement/quote.ts';
+const execute=process.argv.includes('--execute');
+const rpc='https://testnet.hashio.io/api';
+const chain=defineChain({id:296,name:'Hedera Testnet',nativeCurrency:{name:'HBAR',symbol:'HBAR',decimals:18},rpcUrls:{default:{http:[rpc]}}});
+const abi=parseAbi([
+ 'function openTask(bytes32 taskId) payable',
+ 'struct Quote { bytes32 taskId; bytes32 sourceId; bytes32 receiptHash; address provider; uint256 amount; bytes32 nonce; uint256 expiresAt; }',
+ 'function quoteDigest(address agent, Quote q) view returns (bytes32)',
+ 'function settle(Quote q,uint8 v,bytes32 r,bytes32 s)',
+ 'function closeTask(bytes32 taskId)',
+ 'function tasks(address,bytes32) view returns (uint256 remaining,bool opened,bool closed)',
+ 'function paidSource(address,bytes32,bytes32) view returns (bool)',
+ 'event SourcePaid(address indexed agent,bytes32 indexed taskId,bytes32 indexed sourceId,address provider,uint256 amount,bytes32 receiptHash)',
+ 'event TaskClosed(address indexed agent,bytes32 indexed taskId,uint256 refund)',
+]);
+const ens=createPublicClient({chain:sepolia,transport:http(process.env.SEPOLIA_RPC_URL||undefined,{timeout:30000,retryCount:1})});
+const h=createPublicClient({chain,transport:http(rpc,{timeout:30000,retryCount:0})});
+const buyer='0x45522d397cda2795e0059676b0035b4012c7a407';
+const operatorId='0.0.11699006';
+const pinnedContract='0x81ffc3fd117641ce8320d85b516198df06e98b25';
+const pinnedTopic='0.0.11717668';
+const known={'research.sourcezero.eth':'0.0.11719613','data.sourcezero.eth':'0.0.11719617'} as const;
+const secrets=JSON.parse(readFileSync('.env.providers.json','utf8'));
+const budget=100000n;
+const json=(v:unknown)=>JSON.stringify(v,(_k,x)=>typeof x==='bigint'?x.toString():x);
+const evidence:Record<string,unknown>={kind:'internal-testnet-fixture',externalRevenueTinybars:'0',execution:execute};
+async function main(){
+ assert.equal(await ens.getChainId(),11155111);
+ assert.equal(await h.getChainId(),296);
+ const identity=await resolveIdentity('sourcezero.eth',{address:name=>ens.getEnsAddress({name,strict:true}),text:(name,key)=>ens.getEnsText({name,key,strict:true})});
+ assert.equal(identity.agentAddress,buyer);assert.equal(identity.settlement,pinnedContract);assert.equal(identity.auditTopic,pinnedTopic);
+ const contract=getAddress(identity.settlement);
+ assert.ok((await h.getCode({address:contract}))?.length!>2);
+ const topic=await fetch('https://testnet.mirrornode.hedera.com/api/v1/topics/'+identity.auditTopic,{signal:AbortSignal.timeout(20000)});
+ assert.ok(topic.ok);assert.equal((await topic.json()).deleted,false);
+ const providers=new Map<string,VerifiedProvider>();
+ const signers=new Map<string,ReturnType<typeof privateKeyToAccount>>();
+ for(const [name,id] of Object.entries(known)){
+  const p=await resolveProvider(name,(n,k)=>ens.getEnsText({name:n,key:k,strict:true}),(address,message,signature)=>verifyMessage({address:getAddress(address),message,signature:signature as `0x${string}`}));
+  const signer=privateKeyToAccount(secrets[name].evmPrivateKey);
+  assert.equal(signer.address.toLowerCase(),p.evmAddress);
+  assert.equal(createPublicKey(secrets[name].receiptPrivateKey).export({format:'der',type:'spki'}).toString('base64'),p.publicKey.export({format:'der',type:'spki'}).toString('base64'));
+  const res=await fetch('https://testnet.mirrornode.hedera.com/api/v1/accounts/'+p.evmAddress,{signal:AbortSignal.timeout(20000)});
+  assert.ok(res.ok);const a=await res.json();assert.equal(a.account,id);assert.equal(a.evm_address.toLowerCase(),p.evmAddress);assert.equal(a.deleted,false);
+  providers.set(name,p);signers.set(name,signer);
+ }
+ const scope={buyerId:buyer,taskId:'live-fixture-'+randomUUID()};
+ const id=taskHash(scope.taskId);
+ Object.assign(evidence,{taskId:id,contract,topicId:identity.auditTopic});
+ const research='research.sourcezero.eth', data='data.sourcezero.eth';
+ const rows=[
+ {id:'a',provider:research,description:'Synthetic offer: Hedera consensus overview, source X',priceTinybars:'100000',source:'consensus'},
+ {id:'b',provider:data,description:'Synthetic offer: same Hedera consensus overview, source X',priceTinybars:'60000',source:'consensus'},
+ {id:'c',provider:research,description:'Synthetic offer: unrelated cake recipe',priceTinybars:'30000',source:'cake'},
+ {id:'d',provider:data,description:'Synthetic offer: explanation of Hedera transaction finality, source Y',priceTinybars:'30000',source:'finality'}
+ ];
+ const result=await rankOffers('Find relevant information about Hedera consensus and transaction finality.',rows.map(({id,description,priceTinybars})=>({id,description,priceTinybars})),budget,process.env.GROQ_API_KEY??'');
+ const offers=rows.map(r=>({id:r.id,signed:signReceipt({...scope,providerId:r.provider,sourceUrl:'https://example.org/'+r.source,contentHash:sha256(r.source),price:r.priceTinybars,nonce:randomUUID(),expiresAt:Date.now()+900000},createPrivateKey(secrets[r.provider].receiptPrivateKey))}));
+ const plan=planPurchases(offers,result.offerIds,providers,scope,budget);
+ const accepted=plan.decisions.filter(d=>d.status==='accepted');
+ assert.ok(accepted.length>0&&accepted.length<=3);assert.ok(plan.plannedSpend<=budget);
+ Object.assign(evidence,{model:result,decisions:plan.decisions.map(({id,status,reason})=>({id,status,reason})),budgetTinybars:budget,plannedSpendTinybars:plan.plannedSpend});
+ console.log('PLAN',json(evidence));
+ if(!execute)return;
+ const key=(process.env.HEDERA_TESTNET_PRIVATE_KEY??'').replace(/^0x/,'');
+ assert.match(key,/^[0-9a-fA-F]{64}$/);
+ const account=privateKeyToAccount(('0x'+key) as `0x${string}`);
+ assert.equal(account.address.toLowerCase(),buyer);
+ const sdkKey=PrivateKey.fromStringECDSA(key);
+ const client=Client.forTestnet().setOperator(operatorId,sdkKey);
+ client.setDefaultMaxTransactionFee(new Hbar(2));
+ const wallet=createWalletClient({account,chain,transport:http(rpc,{timeout:30000,retryCount:0})});
+ const hashes:string[]=[];
+ let opened=false,remaining=budget;
+ async function send(functionName:string,args:unknown[],value=0n){
+  const gasPrice=await h.getGasPrice();
+  if(gasPrice>5_000_000_000_000n)throw Error('Gas price exceeds testnet cap');
+  await h.simulateContract({address:contract,abi,functionName,args,value,account:account.address} as any);
+  const hash=await wallet.writeContract({address:contract,abi,functionName,args,value,gas:350000n,gasPrice,type:'legacy'} as any);
+  hashes.push(hash); console.log('Broadcast',functionName,hash);
+  const receipt=await h.waitForTransactionReceipt({hash,timeout:90000,confirmations:1});
+  assert.equal(receipt.status,'success');
+  return receipt;
+ }
+ async function audit(event:string,fields:Record<string,unknown>){
+  const message=json({schema:'sourcezero.audit.v1',kind:'internal-testnet-fixture',taskId:id,contract,event,...fields});
+  assert.ok(Buffer.byteLength(message)<=1024,'Audit message exceeds single message limit');
+  const response=await new TopicMessageSubmitTransaction().setTopicId(identity.auditTopic).setMessage(message).setMaxTransactionFee(new Hbar(2)).execute(client);
+  assert.equal((await response.getReceipt(client)).status.toString(),'SUCCESS');
+  console.log('HCS',event,response.transactionId.toString());
+ }
+ try{
+  const open=await send('openTask',[id],tinybarsToWeibars(budget));opened=true;
+  await audit('task-opened',{txHash:open.transactionHash,budgetTinybars:budget,model:result.model});
+  for(const d of accepted){
+   const o=offers.find(o=>o.id===d.id)!;
+   const p=providers.get(o.signed.receipt.providerId)!;
+   const q=prepareQuote(o.signed,{providerId:p.name,publicKey:p.publicKey,evmAddress:p.evmAddress},scope);
+   assert.ok(q.amount<=remaining);
+   const raw=keccak256(encodeAbiParameters([{type:'bytes32'},{type:'uint256'},{type:'address'},{type:'address'},{type:'bytes32'},{type:'bytes32'},{type:'bytes32'},{type:'address'},{type:'uint256'},{type:'bytes32'},{type:'uint256'}],[keccak256(toHex('SourceZeroSettlement/quote/v1')),296n,contract,account.address,q.taskId,q.sourceId,q.receiptHash,q.provider,q.amount,q.nonce,q.expiresAt]));
+   assert.equal(await h.readContract({address:contract,abi,functionName:'quoteDigest',args:[account.address,q]}),hashMessage({raw}));
+   const sig=parseSignature(await signers.get(p.name)!.signMessage({message:{raw}}));
+   const receipt=await send('settle',[q,27+Number(sig.yParity),sig.r,sig.s]);
+   const match=receipt.logs.some(log=>{try{if(log.address.toLowerCase()!==contract.toLowerCase())return false;const e=decodeEventLog({abi,data:log.data,topics:log.topics});return e.eventName==='SourcePaid'&&e.args.taskId===id&&e.args.sourceId===q.sourceId&&e.args.provider.toLowerCase()===q.provider.toLowerCase()&&e.args.amount===q.amount&&e.args.receiptHash===q.receiptHash;}catch{return false;}});
+   assert.ok(match,'Missing matching SourcePaid event');
+   remaining-=q.amount;
+   await audit('provider-paid',{txHash:receipt.transactionHash,provider:p.name,providerAddress:q.provider,sourceId:q.sourceId,receiptHash:q.receiptHash,amountTinybars:q.amount});
+  }
+  for(const d of plan.decisions.filter(d=>d.status==='duplicate-source'))await audit('duplicate-not-paid',{offerId:d.id,reason:d.status});
+ }finally{
+  try{if(opened){const close=await send('closeTask',[id]);await audit('task-closed',{txHash:close.transactionHash,expectedRefundTinybars:remaining});}}finally{client.close();}
+ }
+ console.log('EXECUTION_EVIDENCE',json({...evidence,transactionHashes:hashes,confirmedPaymentsTinybars:budget-remaining}));
+}
+try{await main();}catch{console.error('Live agent checkpoint failed. Review public PLAN/Broadcast/HCS checkpoints before retrying; a broadcast transaction may already have executed. No automatic retry.');process.exitCode=1;}
