@@ -28,8 +28,6 @@ Source-aware payment and provenance protocol for autonomous AI agents. SourceZer
 
 Install the pinned dependencies with `npm ci --ignore-scripts` and run `npm test` (Node.js 22.18+). Contract tests use `forge test`. Use dedicated testnet credentials only.
 
-The founder directed the project, configured the testnet infrastructure, reviewed the work and ran local, on-chain and browser validation. ChatGPT assisted substantially with architecture, implementation, tests, documentation and frontend development. This disclosure is consolidated here rather than repeated in each technical document.
-
 ## Limitations
 
 This is a tested hackathon prototype, not an independently audited production service. Providers are internally configured; customer requests are public and operator-processed. External revenue and complete economic accounting have not yet been demonstrated. Eight low-severity dependency findings remained in the last recorded audit, with no reported high or critical findings. Never use mainnet funds or production signing keys.
