@@ -7,4 +7,6 @@ The adapter validates the Ed25519 receipt against a trusted provider-to-EVM-key 
 
 Manual workflow only. Use the previously configured dedicated testnet secret. Review workflow and dependencies before dispatch. No new secrets. If a run fails after opening a task, inspect the logs and on-chain state before retrying; the script attempts a refund on exit. Test data and decisions are deterministic fixtures, not autonomous AI. This is an incremental integration prototype, not a security audit.
 
-AI assistance: ChatGPT drafted the adapter, tests and smoke workflow. Founder review remains necessary.
+## Recorded outcome
+
+The initial Hedera smoke workflow succeeded. Subsequent integrated runs exercised live Groq inference, ENS provider verification and customer-data purchasing. See [completed request #1](https://github.com/solomontom212-cell/sourcezero/issues/1) and the [public HCS audit topic](https://hashscan.io/testnet/topic/0.0.11717668). The initial smoke workflow remains a deterministic fixture, distinct from the later autonomous agent runs. No independent security audit or external revenue is established by these tests.
