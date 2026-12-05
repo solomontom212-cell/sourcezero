@@ -14,14 +14,14 @@ SourceZero received 1 testnet HBAR for a supported customer information request 
 
 ## Recorded economics
 
-The December 5 local reconciliation returned four tasks and zero unresolved checks in its limited scope. The paid task's incremental network fees below are estimated by subtracting the previous three-task checkpoint from the four-task checkpoint. Direct per-task fee attribution is being validated using the updated ledger script.
+The December 5 local reconciliation returned four tasks and zero unresolved checks in its limited scope. The updated ledger was run successfully on December 5 and directly attributed the paid task's network fees to its HCS and contract transactions. This confirmed the earlier incremental estimate exactly. The summary reported four tasks, 100,000,000 tinybars of earned external revenue and zero unresolved checks within the reconciled scope.
 
 | Category | Tinybars | Testnet HBAR |
 | --- | ---: | ---: |
 | Earned testnet service revenue | 100000000 | 1.00000000 |
 | Provider payments for request #5 | 90000 | 0.00090000 |
-| Incremental reconciled network fees | 68022626 | 0.68022626 |
-| Estimated recorded task surplus | 31887374 | 0.31887374 |
+| Directly reconciled task network fees | 68022626 | 0.68022626 |
+| Recorded task surplus | 31887374 | 0.31887374 |
 | All four tasks' provider payment audit claims | 300000 | 0.00300000 |
 | All four tasks' reconciled agent network fees | 234389711 | 2.34389711 |
 | Agent recorded net result | -134689711 | -1.34689711 |
@@ -30,4 +30,4 @@ The December 5 local reconciliation returned four tasks and zero unresolved chec
 
 The task deposit of 100,000 tinybars and returned 10,000 tinybars are principal, not revenue or additional expenses. Both provider purchases used the internally configured data provider. The customer payment is a testnet pilot payment for delivered work, not evidence of commercial willingness to pay real money. The task surplus excludes unobserved failed/setup transactions and off-chain costs; it is not a claim of full business profitability. The broader recorded activity remains negative. Shopper's two arranged tests are separate project expenses, not agent-wallet expenses.
 
-The public ledger is a dated snapshot and will be refreshed after validating direct per-task accounting. No prize qualification or independent security audit is claimed.
+The public ledger source has been refreshed with the validated direct per-task accounting; GitHub Pages deployment and visual confirmation are separate steps. No prize qualification or independent security audit is claimed.
