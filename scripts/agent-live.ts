@@ -8,13 +8,16 @@ import {Client,PrivateKey,Hbar,TopicMessageSubmitTransaction} from '@hashgraph/s
 import {resolveIdentity} from '../src/identity/resolve.ts';
 import {resolveProvider, type VerifiedProvider} from '../src/identity/provider.ts';
 import {rankOffers} from '../src/agent/inference.ts';
-import {getCustomerRequest,loadCustomerOffers} from '../src/agent/customer.ts';
+import {getCustomerRequest,loadCustomerOffers,parseCustomerRequest} from '../src/agent/customer.ts';
+import {verifyPayment} from '../src/agent/payment.ts';
 import {planPurchases} from '../src/agent/plan.ts';
 import {sha256,signReceipt} from '../src/provenance/core.ts';
 import {prepareQuote,taskHash,tinybarsToWeibars} from '../src/settlement/quote.ts';
 const execute=process.argv.includes('--execute');
 const requestArg=process.argv.indexOf('--request');
 const requestNumber=requestArg<0?null:(process.argv[requestArg+1]??'');
+const paidArg=process.argv.indexOf('--paid');
+const paidMode=paidArg>=0;
 const kind=requestNumber===null?'internal-testnet-fixture':'customer-testnet-request';
 const rpc='https://testnet.hashio.io/api';
 const chain=defineChain({id:296,name:'Hedera Testnet',nativeCurrency:{name:'HBAR',symbol:'HBAR',decimals:18},rpcUrls:{default:{http:[rpc]}}});
@@ -41,6 +44,7 @@ const budget=100000n;
 const json=(v:unknown)=>JSON.stringify(v,(_k,x)=>typeof x==='bigint'?x.toString():x);
 const evidence:Record<string,unknown>={kind,externalRevenueTinybars:'0',execution:execute};
 async function main(){
+ if(paidMode)assert.ok(requestNumber&&/^[1-9][0-9]{0,8}$/.test(requestNumber)&&process.argv[paidArg+1]&&process.argv[paidArg+2],'Paid mode requires --request N --paid PAYER TRANSACTION_ID');
  assert.equal(await ens.getChainId(),11155111);
  assert.equal(await h.getChainId(),296);
  const identity=await resolveIdentity('sourcezero.eth',{address:name=>ens.getEnsAddress({name,strict:true}),text:(name,key)=>ens.getEnsText({name,key,strict:true})});
@@ -60,10 +64,20 @@ async function main(){
   assert.ok(res.ok);const a=await res.json();assert.equal(a.account,id);assert.equal(a.evm_address.toLowerCase(),p.evmAddress);assert.equal(a.deleted,false);
   providers.set(name,p);signers.set(name,signer);
  }
- const task=requestNumber===null?'Find relevant information about Hedera consensus and transaction finality.':await getCustomerRequest(requestNumber);
+ let payment:Awaited<ReturnType<typeof verifyPayment>>|null=null;
+ let task:string;
+ if(paidMode){
+  const res=await fetch('https://api.github.com/repos/solomontom212-cell/sourcezero/issues/'+requestNumber,{headers:{Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(15000)});
+  assert.ok(res.ok,'Customer request lookup failed');const issue=await res.json();
+  task=parseCustomerRequest(issue,requestNumber!);
+  payment=await verifyPayment({issue:requestNumber!,payer:process.argv[paidArg+1],txId:process.argv[paidArg+2],createdAt:issue.created_at});
+  Object.assign(evidence,{paymentMode:'paid-pilot',payment,receivedTinybars:payment.receivedTinybars,paymentStatus:'received-not-yet-earned',customer:issue.user?.login});
+ }else task=requestNumber===null?'Find relevant information about Hedera consensus and transaction finality.':await getCustomerRequest(requestNumber);
  const scope={buyerId:buyer,taskId:requestNumber===null?'live-fixture-'+randomUUID():'sourcezero-customer-issue-'+requestNumber};
  const id=taskHash(scope.taskId);
  Object.assign(evidence,{taskId:id,contract,topicId:identity.auditTopic});
+ const taskState=await h.readContract({address:contract,abi,functionName:'tasks',args:[getAddress(buyer),id]});
+ assert.equal(taskState[1],false,'Task already opened; inspect existing settlement and do not rerun');
  const research='research.sourcezero.eth', data='data.sourcezero.eth';
  const fixtureRows=[
  {id:'a',provider:research,description:'Synthetic offer: Hedera consensus overview, source X',priceTinybars:'100000',source:'consensus'},
@@ -91,6 +105,8 @@ async function main(){
  client.setDefaultMaxTransactionFee(new Hbar(2));
  const wallet=createWalletClient({account,chain,transport:http(rpc,{timeout:30000,retryCount:0})});
  const hashes:string[]=[];
+ const auditTransactions:string[]=[];
+ let reconciledRefund:bigint|null=null;
  let opened=false,remaining=budget;
  async function send(functionName:string,args:unknown[],value=0n){
   const gasPrice=await h.getGasPrice();
@@ -107,11 +123,13 @@ async function main(){
   assert.ok(Buffer.byteLength(message)<=1024,'Audit message exceeds single message limit');
   const response=await new TopicMessageSubmitTransaction().setTopicId(identity.auditTopic).setMessage(message).setMaxTransactionFee(new Hbar(2)).execute(client);
   assert.equal((await response.getReceipt(client)).status.toString(),'SUCCESS');
+  auditTransactions.push(response.transactionId.toString());
   console.log('HCS',event,response.transactionId.toString());
  }
  try{
   const open=await send('openTask',[id],tinybarsToWeibars(budget));opened=true;
   await audit('task-opened',{txHash:open.transactionHash,budgetTinybars:budget,model:result.model});
+  if(payment)await audit('customer-payment-verified',{paymentTransactionId:payment.transactionId,payer:payment.payer,receivedTinybars:payment.receivedTinybars,status:'received-not-yet-earned'});
   for(const d of accepted){
    const o=offers.find(o=>o.id===d.id)!;
    const p=providers.get(o.signed.receipt.providerId)!;
@@ -128,9 +146,9 @@ async function main(){
   }
   for(const d of plan.decisions.filter(d=>d.status==='duplicate-source'))await audit('duplicate-not-paid',{offerId:d.id,reason:d.status});
  }finally{
-  try{if(opened){const close=await send('closeTask',[id]);await audit('task-closed',{txHash:close.transactionHash,expectedRefundTinybars:remaining});}}finally{client.close();}
+  try{if(opened){const close=await send('closeTask',[id]);for(const log of close.logs){try{if(log.address.toLowerCase()!==contract.toLowerCase())continue;const e=decodeEventLog({abi,data:log.data,topics:log.topics});if(e.eventName==='TaskClosed'&&e.args.taskId===id&&e.args.agent.toLowerCase()===buyer)reconciledRefund=e.args.refund;}catch{}}assert.equal(reconciledRefund,remaining,'Close event refund does not match expected amount');await audit('task-closed',{txHash:close.transactionHash,expectedRefundTinybars:remaining,contractRefundTinybars:reconciledRefund});}}finally{client.close();}
  }
- console.log('EXECUTION_EVIDENCE',json({...evidence,transactionHashes:hashes,confirmedPaymentsTinybars:budget-remaining}));
- if(requestNumber!==null)console.log('CUSTOMER_RESULT',json({requestNumber,taskId:id,sources:customerSources,transactionHashes:hashes,externalRevenueTinybars:'0'}));
+ console.log('EXECUTION_EVIDENCE',json({...evidence,transactionHashes:hashes,auditTransactions,confirmedPaymentsTinybars:budget-remaining,contractRefundTinybars:reconciledRefund}));
+ if(requestNumber!==null)console.log('CUSTOMER_RESULT',json({requestNumber,taskId:id,sources:customerSources,transactionHashes:hashes,auditTransactions,externalRevenueTinybars:'0',...(payment?{payment,receivedTinybars:payment.receivedTinybars,paymentStatus:'settled-awaiting-customer-delivery'}:{})}));
 }
 try{await main();}catch{console.error('Live agent checkpoint failed. Review public PLAN/Broadcast/HCS checkpoints before retrying; a broadcast transaction may already have executed. No automatic retry.');process.exitCode=1;}
