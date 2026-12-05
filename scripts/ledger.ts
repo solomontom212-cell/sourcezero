@@ -2,6 +2,7 @@
 const base='https://testnet.mirrornode.hedera.com/api/v1/';
 const agent='0.0.11699006', shopperBuyer='0.0.11710351', shopper='0.0.11727234';
 const contract='0x81ffc3fd117641ce8320d85b516198df06e98b25', agentEvm='0x45522d397cda2795e0059676b0035b4012c7a407';
+const agentLongZero='0x'+BigInt(agent.split('.')[2]).toString(16).padStart(40,'0');
 const refs=['0.0.11727236-1796458354-618090525','0.0.11727236-1796458753-229831054'];
 const integer=(x:unknown)=>{if(typeof x!=='number'||!Number.isSafeInteger(x))throw Error('Invalid amount');return BigInt(x);};
 const json=(x:unknown)=>JSON.stringify(x,(_k,v)=>typeof v==='bigint'?v.toString():v);
@@ -17,6 +18,8 @@ async function main(){
    external+=100000000n;entries.push({type:'project-external-testing',payer:shopperBuyer,transactionId:id,amountTinybars:'100000000',networkFeePaidBy:r.transaction_id.split('-')[0],networkFeeTinybars:integer(r.charged_tx_fee)});
   }catch(e){unresolved.push(String(e));}
  }
+ const agentRecord=await get('accounts/'+agent);
+ if(agentRecord.account!==agent||agentRecord.evm_address?.toLowerCase()!==agentEvm||agentRecord.deleted!==false)throw Error('Agent account mapping not verified');
  const data=await get('topics/0.0.11717668/messages?order=desc&limit=100');
  if(!Array.isArray(data.messages))throw Error('Invalid HCS response');
  const groups=new Map<string,any[]>();
@@ -33,7 +36,8 @@ async function main(){
   if(used.has(timestamp))return;
   const d=await get('transactions?timestamp='+encodeURIComponent(timestamp));
   const rows=d.transactions.filter((r:any)=>r.consensus_timestamp===timestamp&&r.result==='SUCCESS'&&r.nonce===0);
-  if(rows.length!==1||!rows[0].transaction_id.startsWith(agent+'-'))throw Error('Fee payer not verified at '+timestamp);
+  if(rows.length!==1)throw Error('Transaction not uniquely confirmed at '+timestamp);
+  if(!rows[0].transaction_id.startsWith(agent+'-'))throw Error('Fee attribution pending at '+timestamp+'; transaction '+rows[0].transaction_id+'; type '+rows[0].name+'; charged fee '+rows[0].charged_tx_fee+' tinybars; agent net transfer '+transfer(rows[0],agent)+' tinybars');
   const r=rows[0],fee=integer(r.charged_tx_fee);if(fee<0n)throw Error('Negative fee');
   fees+=fee;used.add(timestamp);entries.push({type:kind,transactionId:r.transaction_id,amountTinybars:fee});
  }
@@ -53,7 +57,7 @@ async function main(){
    if(/^0x[0-9a-f]{64}$/i.test(m.txHash)&&!seenEvm.has(m.txHash.toLowerCase())){
     seenEvm.add(m.txHash.toLowerCase());
     try{const r=await get('contracts/results/'+m.txHash);
-     if(r.hash?.toLowerCase()!==m.txHash.toLowerCase()||r.from?.toLowerCase()!==agentEvm||r.to?.toLowerCase()!==contract||r.result!=='SUCCESS')throw Error('Contract result identity mismatch '+m.txHash);
+     if(r.hash?.toLowerCase()!==m.txHash.toLowerCase()||![agentEvm,agentLongZero].includes(r.from?.toLowerCase())||r.to?.toLowerCase()!==contract||r.result!=='SUCCESS')throw Error('Contract result identity mismatch '+m.txHash);
      await feeAt(r.timestamp,'agent-contract-fee');
     }catch(e){unresolved.push(String(e));}
    }
