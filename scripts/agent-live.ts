@@ -33,7 +33,9 @@ const abi=parseAbi([
  'event TaskClosed(address indexed agent,bytes32 indexed taskId,uint256 refund)',
 ]);
 const ens=createPublicClient({chain:sepolia,transport:http(process.env.SEPOLIA_RPC_URL||undefined,{timeout:30000,retryCount:1})});
-const h=createPublicClient({chain,transport:http(rpc,{timeout:30000,retryCount:0})});
+// Public client only: bounded transport retries for read-only RPC calls.
+// The separate signing/broadcast client below must retain retryCount:0.
+const h=createPublicClient({chain,transport:http(rpc,{timeout:30000,retryCount:2,retryDelay:1500})});
 const buyer='0x45522d397cda2795e0059676b0035b4012c7a407';
 const operatorId='0.0.11699006';
 const pinnedContract='0x81ffc3fd117641ce8320d85b516198df06e98b25';
