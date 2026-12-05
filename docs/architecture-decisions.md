@@ -67,7 +67,7 @@
 
 **Rationale:** Reuse the deployed contract and distinguish verified receipts from earned revenue after delivery. Keep project testing expenses distinct from agent operational costs. Reconcile relay fees against agent balance movements and task principal, rather than assuming the relay is the economic payer.
 
-**Trade-off:** Operator must independently establish payer ownership, request suitability and delivery. The paid flow has not yet been proven against a genuine external receipt. The ledger is a dated operator-reviewed snapshot covering the latest 100 HCS messages and two documented Shopper transfers, not full historical accounting or proof of profit. Shopper was tested through its standalone x402 client; SourceZero does not have a native x402 seller endpoint or integrated Shopper verification.
+**Trade-off:** Operator must independently establish payer ownership, request suitability and delivery. The paid flow was demonstrated in [request #5](evidence/paid-pilot.md), using a verified external testnet receipt with operator-attested payer independence. The ledger is a dated operator-reviewed snapshot covering the latest 100 HCS messages and two documented Shopper transfers, not full historical accounting or proof of profit. Shopper was tested through its standalone x402 client; SourceZero does not have a native x402 seller endpoint or integrated Shopper verification.
 
 **Implementation:** [Payment verifier](../src/agent/payment.ts), [verification CLI](../scripts/verify-payment.ts), [ledger](../scripts/ledger.ts), [public ledger](https://solomontom212-cell.github.io/sourcezero/ledger.html).
 
@@ -78,6 +78,6 @@
 - No automatic retry after an uncertain broadcast; inspect the chain and resolve manually.
 - Eight low-severity dependency findings remain in the last recorded SourceZero audit. Automated tests and external settlement verification do not establish production security.
 - Request #3's task principal and audit events were independently checked by the Shopper developer, not the source code or agent. See [collaboration evidence](evidence/shopper-collaboration.md).
-- No external earned revenue or commercial profitability is established as of this record.
+- One external testnet service payment has been earned; commercial profitability is not established.
 
 See the [retrospective plan](../PLAN.md) for milestone evidence and [submission disclosure](submission-disclosure.md) for AI-assisted development attribution.
