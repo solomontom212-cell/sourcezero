@@ -33,8 +33,9 @@ The repository's initial commit is [be42955c](https://github.com/solomontom212-c
 ## Remaining before submission
 
 - [ ] Confirm team registration, event build window and applicable prize requirements.
-- [x] Complete the first paid testnet pilot: verify payment, execute settlement, deliver results and record operator confirmation of independent funding. Validate direct per-task fee attribution before final snapshot publication.
-- [ ] Refresh the economic snapshot and documentation if new verified activity occurs.
+- [x] Complete the first paid testnet pilot: verify payment, execute settlement, deliver results and record operator confirmation of independent funding. Direct per-task fee attribution validated with zero unresolved checks in the reviewed scope.
+- [x] Refresh the economic snapshot source and evidence with request #5's reconciled results.
+- [ ] Deploy and visually verify the refreshed ledger page.
 - [ ] Prepare a human-narrated demonstration and project submission with accurate technical claims and attribution.
 - [ ] Submit through the event dashboard and participate in finalist judging if selected.
 
