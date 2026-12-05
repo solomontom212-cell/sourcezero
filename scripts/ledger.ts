@@ -1,3 +1,5 @@
+import {verifyPayment} from '../src/agent/payment.ts';
+import {taskHash} from '../src/settlement/quote.ts';
 // Read-only testnet accounting checkpoint. Does not load keys or broadcast transactions.
 const base='https://testnet.mirrornode.hedera.com/api/v1/';
 const agent='0.0.11699006', shopperBuyer='0.0.11710351', shopper='0.0.11727234';
@@ -10,7 +12,7 @@ async function get(path:string){const r=await fetch(base+path,{redirect:'error',
 const transfer=(r:any,id:string)=>r.transfers.filter((t:any)=>t.account===id).reduce((n:bigint,t:any)=>n+integer(t.amount),0n);
 async function main(){
  const entries:any[]=[], unresolved:string[]=[], used=new Set<string>();
- let external=0n, provider=0n, fees=0n, receivedClaims=0n;
+ let external=0n, provider=0n, fees=0n, receivedClaims=0n, earned=0n;
  for(const id of refs){
   try{const body=await get('transactions/'+id);const matches=body.transactions.filter((r:any)=>r.transaction_id===id&&r.result==='SUCCESS'&&r.nonce===0);
    if(matches.length!==1)throw Error('Transaction not uniquely confirmed');const r=matches[0];
@@ -38,8 +40,8 @@ async function main(){
   const rows=d.transactions.filter((r:any)=>r.consensus_timestamp===timestamp&&r.result==='SUCCESS'&&r.nonce===0);
   if(rows.length!==1)throw Error('Transaction not uniquely confirmed at '+timestamp);
   const r=rows[0],fee=integer(r.charged_tx_fee);if(fee<0n)throw Error('Negative fee');
-  const entry:any={type:kind,transactionId:r.transaction_id,amountTinybars:fee};
-  if(m){
+  const entry:any={type:kind,transactionId:r.transaction_id,amountTinybars:fee,taskId:m?.taskId};
+  if(kind==='agent-contract-fee'){
    // The caller has already verified the contract, successful result and agent sender.
    // The relay is the native transaction payer; verify the agent's net debit
    // against the charged fee and task principal recorded in its HCS audit.
@@ -61,7 +63,7 @@ async function main(){
  for(const [taskId,list] of groups){
   if(!list.some(m=>m.event==='task-opened')||!list.some(m=>m.event==='task-closed'))unresolved.push('Incomplete HCS task '+taskId);
   for(const m of list){
-   try{await feeAt(m.timestamp,'agent-hcs-fee');}catch(e){unresolved.push(String(e));}
+   try{await feeAt(m.timestamp,'agent-hcs-fee',m);}catch(e){unresolved.push(String(e));}
    if(m.event==='customer-payment-verified'&&/^\d+$/.test(m.receivedTinybars)&&typeof m.paymentTransactionId==='string'&&!seenCustomer.has(m.paymentTransactionId)){
     seenCustomer.add(m.paymentTransactionId);receivedClaims+=BigInt(m.receivedTinybars);
     entries.push({type:'customer-receipt-claim-not-earned',taskId,transactionId:m.paymentTransactionId,amountTinybars:m.receivedTinybars});
@@ -79,7 +81,25 @@ async function main(){
    }
   }
  }
- console.log('LEDGER',json({network:'hedera:testnet',scope:'Latest 100 HCS messages plus two documented Shopper transfers; excludes unobserved setup and failed transactions',earnedExternalRevenueTinybars:'0',customerReceiptClaimsNotYetEarnedTinybars:receivedClaims,verifiedExternalTestingCostsTinybars:external,agentProviderPaymentAuditClaimsTinybars:provider,verifiedAgentNetworkFeesTinybars:fees,profitTinybars:null,taskCount:groups.size,unresolved,entries}));
- console.log('LEDGER_SUMMARY',json({tasks:groups.size,externalTestingTinybars:external,providerAuditClaimsTinybars:provider,agentFeesTinybars:fees,customerReceiptClaimsTinybars:receivedClaims,unresolvedCount:unresolved.length,unresolved}));
+ // Explicit operator-reviewed delivery record; never treat arbitrary HCS claims as earned.
+ const reviewed={issue:'5',payer:'0.0.11729976',txId:'0.0.11729976-1796474650-410861190',createdAt:'2026-12-05T12:24:53Z',delivery:'https://github.com/solomontom212-cell/sourcezero/issues/5#issuecomment-7438764265',ownership:'Operator attests customer independently controlled and funded her testnet account'};
+ const taskId=taskHash('sourcezero-customer-issue-'+reviewed.issue);
+ let paidTask:any=null;
+ try{
+  const list=groups.get(taskId)??[];
+  const claims=list.filter(m=>m.event==='customer-payment-verified'&&m.paymentTransactionId===reviewed.txId&&m.payer===reviewed.payer&&m.requestNumber===reviewed.issue&&m.receivedTinybars==='100000000');
+  if(claims.length!==1||list.filter(m=>m.event==='task-opened').length!==1||list.filter(m=>m.event==='task-closed').length!==1)throw Error('Reviewed paid task missing unique audit checkpoints');
+  const receipt=await verifyPayment(reviewed);
+  earned=BigInt(receipt.receivedTinybars);
+  const taskFees=entries.filter(e=>e.taskId===taskId&&['agent-hcs-fee','agent-contract-fee'].includes(e.type));
+  const taskProvider=entries.filter(e=>e.taskId===taskId&&e.type==='agent-provider-payment-audit-claim');
+  const tf=taskFees.reduce((n,e)=>n+BigInt(e.amountTinybars),0n),tp=taskProvider.reduce((n,e)=>n+BigInt(e.amountTinybars),0n);
+  const complete=taskFees.filter(e=>e.type==='agent-hcs-fee').length===list.length&&taskFees.filter(e=>e.type==='agent-contract-fee').length===4&&taskProvider.length===2&&tp===90000n&&unresolved.length===0;
+  if(!complete)unresolved.push('Paid task expense reconciliation incomplete');
+  paidTask={taskId,requestNumber:reviewed.issue,receivedTinybars:earned,providerAuditClaimsTinybars:tp,networkFeesTinybars:tf,recordedTaskSurplusTinybars:complete?earned-tp-tf:null,delivery:reviewed.delivery,ownership:reviewed.ownership};
+  entries.push({type:'earned-testnet-revenue',taskId,transactionId:receipt.transactionId,amountTinybars:earned,delivery:reviewed.delivery,ownership:reviewed.ownership});
+ }catch(e){unresolved.push('Reviewed revenue: '+String(e));}
+ console.log('LEDGER',json({network:'hedera:testnet',scope:'Latest 100 HCS messages plus two documented Shopper transfers; excludes unobserved setup and failed transactions',earnedExternalRevenueTinybars:earned,customerReceiptClaimsNotYetEarnedTinybars:receivedClaims>=earned?receivedClaims-earned:0n,paidTask,verifiedExternalTestingCostsTinybars:external,agentProviderPaymentAuditClaimsTinybars:provider,verifiedAgentNetworkFeesTinybars:fees,profitTinybars:null,recordedAgentNetTinybars:unresolved.length===0?earned-provider-fees:null,recordedProjectNetTinybars:unresolved.length===0?earned-provider-fees-external:null,taskCount:groups.size,unresolved,entries}));
+ console.log('LEDGER_SUMMARY',json({tasks:groups.size,externalTestingTinybars:external,providerAuditClaimsTinybars:provider,agentFeesTinybars:fees,customerReceiptClaimsTinybars:receivedClaims,earnedExternalRevenueTinybars:earned,paidTask,unresolvedCount:unresolved.length,unresolved}));
 }
 try{await main();}catch(e){console.error('Ledger checkpoint failed:',e instanceof Error?e.message:String(e));process.exitCode=1;}
