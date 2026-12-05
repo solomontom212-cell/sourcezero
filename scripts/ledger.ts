@@ -31,15 +31,31 @@ async function main(){
    const list=groups.get(m.taskId)||[];list.push({...m,sequence:row.sequence_number,timestamp:row.consensus_timestamp});groups.set(m.taskId,list);
   }catch{ /* ignore unrelated or malformed messages */ }
  }
- async function feeAt(timestamp:string,kind:string){
+ async function feeAt(timestamp:string,kind:string,m?:any){
   if(!/^\d{10}\.\d{9}$/.test(timestamp))throw Error('Invalid consensus timestamp');
   if(used.has(timestamp))return;
   const d=await get('transactions?timestamp='+encodeURIComponent(timestamp));
   const rows=d.transactions.filter((r:any)=>r.consensus_timestamp===timestamp&&r.result==='SUCCESS'&&r.nonce===0);
   if(rows.length!==1)throw Error('Transaction not uniquely confirmed at '+timestamp);
-  if(!rows[0].transaction_id.startsWith(agent+'-'))throw Error('Fee attribution pending at '+timestamp+'; transaction '+rows[0].transaction_id+'; type '+rows[0].name+'; charged fee '+rows[0].charged_tx_fee+' tinybars; agent net transfer '+transfer(rows[0],agent)+' tinybars');
   const r=rows[0],fee=integer(r.charged_tx_fee);if(fee<0n)throw Error('Negative fee');
-  fees+=fee;used.add(timestamp);entries.push({type:kind,transactionId:r.transaction_id,amountTinybars:fee});
+  const entry:any={type:kind,transactionId:r.transaction_id,amountTinybars:fee};
+  if(m){
+   // The caller has already verified the contract, successful result and agent sender.
+   // The relay is the native transaction payer; verify the agent's net debit
+   // against the charged fee and task principal recorded in its HCS audit.
+   if(r.name!=='ETHEREUMTRANSACTION')throw Error('Unexpected contract transaction type at '+timestamp);
+   const tiny=(x:any)=>{if(typeof x!=='string'||!/^\d+$/.test(x))throw Error('Invalid audit principal at '+timestamp);return BigInt(x);};
+   let principal=0n;
+   if(m.event==='task-opened')principal=-tiny(m.budgetTinybars);
+   else if(m.event==='task-closed')principal=tiny(m.contractRefundTinybars??m.expectedRefundTinybars);
+   else if(m.event!=='provider-paid')throw Error('Unknown principal movement at '+timestamp);
+   const net=transfer(r,agent);
+   if(principal-net!==fee)throw Error('Agent debit does not reconcile at '+timestamp+'; principal '+principal+'; net '+net+'; charged fee '+fee);
+   Object.assign(entry,{taskId:m.taskId,transactionHash:m.txHash,agentNetTransferTinybars:net,auditPrincipalTinybars:principal,nativeTransactionPayer:r.transaction_id.split('-')[0],verification:'Agent net debit reconciled against charged fee and HCS principal'});
+  }else{
+   if(r.name!=='CONSENSUSSUBMITMESSAGE'||!r.transaction_id.startsWith(agent+'-'))throw Error('HCS fee payer not verified at '+timestamp);
+  }
+  fees+=fee;used.add(timestamp);entries.push(entry);
  }
  const seenPayments=new Set<string>(),seenEvm=new Set<string>(),seenCustomer=new Set<string>();
  for(const [taskId,list] of groups){
@@ -58,11 +74,12 @@ async function main(){
     seenEvm.add(m.txHash.toLowerCase());
     try{const r=await get('contracts/results/'+m.txHash);
      if(r.hash?.toLowerCase()!==m.txHash.toLowerCase()||![agentEvm,agentLongZero].includes(r.from?.toLowerCase())||r.to?.toLowerCase()!==contract||r.result!=='SUCCESS')throw Error('Contract result identity mismatch '+m.txHash);
-     await feeAt(r.timestamp,'agent-contract-fee');
+     await feeAt(r.timestamp,'agent-contract-fee',m);
     }catch(e){unresolved.push(String(e));}
    }
   }
  }
  console.log('LEDGER',json({network:'hedera:testnet',scope:'Latest 100 HCS messages plus two documented Shopper transfers; excludes unobserved setup and failed transactions',earnedExternalRevenueTinybars:'0',customerReceiptClaimsNotYetEarnedTinybars:receivedClaims,verifiedExternalTestingCostsTinybars:external,agentProviderPaymentAuditClaimsTinybars:provider,verifiedAgentNetworkFeesTinybars:fees,profitTinybars:null,taskCount:groups.size,unresolved,entries}));
+ console.log('LEDGER_SUMMARY',json({tasks:groups.size,externalTestingTinybars:external,providerAuditClaimsTinybars:provider,agentFeesTinybars:fees,customerReceiptClaimsTinybars:receivedClaims,unresolvedCount:unresolved.length,unresolved}));
 }
 try{await main();}catch(e){console.error('Ledger checkpoint failed:',e instanceof Error?e.message:String(e));process.exitCode=1;}
