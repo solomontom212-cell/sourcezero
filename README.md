@@ -13,7 +13,7 @@ Source-aware payment and provenance protocol for autonomous AI agents. SourceZer
 - Integrated testnet payments, duplicate-source rejection, HCS audit events and task closure demonstrated.
 - Public multi-page application with operator-processed information requests and audit evidence.
 - External sponsored request #3 completed; Shopper independently checked the four settlement transactions and audit topic, not the code or agent.
-- Paid-request verification implemented and unit-tested; live paid customer execution and earned revenue remain outstanding.
+- Paid-request verification and live paid execution demonstrated in [request #5](docs/evidence/paid-pilot.md): 1 testnet HBAR received for delivered information, with payer independence attested by the operator.
 - Read-only economic reconciliation and a dated [public ledger snapshot](https://solomontom212-cell.github.io/sourcezero/ledger.html) are available.
 
 [Completed internal request #1](https://github.com/solomontom212-cell/sourcezero/issues/1) documents public data retrieval and 90,000 tinybars in reported confirmed provider payments from a 100,000 tinybar sponsored testnet budget. The expected refund is 10,000 tinybars before network fees; it has not been independently reconciled.
@@ -37,4 +37,4 @@ Install the pinned dependencies with `npm ci --ignore-scripts` and run `npm test
 
 ## Limitations
 
-This is a tested hackathon prototype, not an independently audited production service. Providers are internally configured; customer requests are public and operator-processed. External earned revenue and complete historical economic accounting have not yet been demonstrated. The reviewed ledger covers a limited transaction scope. Eight low-severity dependency findings remained in the last recorded audit, with no reported high or critical findings. Never use mainnet funds or production signing keys.
+This is a tested hackathon prototype, not an independently audited production service. Providers are internally configured; customer requests are public and operator-processed. One external paid testnet pilot has been delivered; real-money revenue, independent provider participation and complete historical economic accounting have not been demonstrated. The reviewed ledger covers a limited transaction scope. Eight low-severity dependency findings remained in the last recorded audit, with no reported high or critical findings. Never use mainnet funds or production signing keys.
