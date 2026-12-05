@@ -20,3 +20,25 @@ Total externally purchased service expenditure: 2 testnet HBAR. No SourceZero cu
 Before the tests, the local Shopper copy was updated to override ws to 8.23.0 and to cap the customer script at 1 HBAR per payment. The local dependency audit reported zero vulnerabilities, all 204 Shopper tests passed, and the TypeScript check passed after the cap change. These are results for the separate Shopper checkout, not SourceZero's own test suite.
 
 The two fixture reports match the expected retry behaviour. SourceZero's existing settlement contract was not changed. Further interoperability with Shopper's ENS records remains a potential future integration.
+
+## Independent settlement verification for request #3
+
+On December 5, 2026, the Shopper developer independently checked the four SourceZero settlement transactions and the SourceZero HCS audit topic using the Hedera Testnet mirror node. He confirmed that the amounts matched the delivered report. He subsequently gave permission to reference this verification in our hackathon submission, with attribution to Shopper and with its scope accurately stated.
+
+| Task principal movement | Tinybars | HBAR |
+| --- | ---: | ---: |
+| Opening task deposit | 100,000 | 0.001 |
+| First provider payment | 60,000 | 0.0006 |
+| Second provider payment | 30,000 | 0.0003 |
+| Returned unused budget | 10,000 | 0.0001 |
+| Unaccounted task principal | 0 | 0 |
+
+The tester also checked HCS events #13–17 on [SourceZero's audit topic](https://hashscan.io/testnet/topic/0.0.11717668). Both provider payments went to account 0.0.11719617. The amounts above exclude network fees.
+
+The verification supersedes the earlier qualification that the request #3 refund had not been independently reconciled. It is a third-party confirmation of the reported settlement movements, not a review of SourceZero's code, AI agent, security, provenance truth, or overall economic ledger. Request #3 was a sponsored demonstration, not a sale.
+
+## Product feedback and follow-up
+
+The tester found the answer clear and its settlement evidence consistent with mirror-node records. He identified two limitations: both purchases went to the same internally configured provider account, and manual GitHub-issue processing took about 12 hours end to end. These motivate independent provider onboarding and automated request handling as future work, not completed capabilities.
+
+Shopper also confirmed that our two paid fixture tests (HCS sequences 38 and 39) were labeled as outside, arranged testing on its board. Neither the reciprocal testing arrangement nor the sponsored request establishes organic customer demand or earned SourceZero revenue.
